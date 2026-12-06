@@ -1,0 +1,41 @@
+# Builds the docs and sends screenshots of the kitchen-sink pages (light and
+# dark, left to right and right to left) to VisualCI, which compares each one
+# with the approved version and shows what changed for review.
+name: VisualCI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    env:
+      VISUALCI_OUT: ${{ github.workspace }}/visualci-out
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -r docs/requirements.txt . playwright
+      - run: python -m playwright install --with-deps chromium
+      # The reference pages use the furo-demo directive, which fails with
+      # current dependencies; the screenshots only need the kitchen sink.
+      - run: sphinx-build -b dirhtml -D "exclude_patterns=reference/**,contributing/internals.md" docs/ build/docs
+      - run: python tests/visualci/screenshots.py
+      - run: ls visualci-out | wc -l
+      - uses: DocSpring/visualci/clients/github-action@v0.2.32
+        with:
+          token: ${{ secrets.VISUALCI_TOKEN }}
+          upload: visualci-out
